@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Niti Pathshala Exam Portal</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:#f4f5f8;color:#182033}
+header{background:#0f1f46;color:#fff;padding:14px 16px;border-bottom:4px solid #f29a2e}header h1{margin:0;font-size:19px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#fff;border-bottom:1px solid #dde}
+button{font:inherit;border:1px solid #0f1f46;background:#0f1f46;color:#fff;border-radius:6px;padding:8px 13px;cursor:pointer;white-space:nowrap}
+button.alt{background:#fff;color:#0f1f46}main{max-width:900px;margin:auto;padding:14px}
+.card{background:#fff;border:1px solid #dde;border-radius:10px;padding:14px;margin-bottom:12px}
+h2{margin:0 0 10px;font-size:17px}label{display:block;font-size:13px;margin-bottom:8px}
+input,select{display:block;width:100%;font:inherit;padding:8px;border:1px solid #bbc;border-radius:6px;margin-top:3px;background:#fff;color:#182033}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 10px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccd;padding:6px;text-align:left}th{background:#eef0f6}
+#msg{position:fixed;bottom:12px;left:12px;right:12px;margin:auto;max-width:500px;padding:11px;border-radius:8px;color:#fff;display:none;z-index:9}
+.demo{background:#fff4dd;padding:8px 16px;font-size:13px}
+.doc{background:#fff;border:2px solid #0f1f46;padding:16px;margin-bottom:12px}.doc h3{text-align:center;margin:0 0 4px}
+.photo{float:right;width:95px;height:115px;border:1px dashed #555;font-size:11px;text-align:center;padding-top:45px;margin-left:8px}
+.sign{display:flex;justify-content:space-between;margin-top:45px;font-size:13px}
+@media print{header,nav,.demo,.noprint,#msg{display:none!important}body{background:#fff}main{max-width:none;padding:0}.card{border:0;padding:0}td{height:32px}}
+</style></head><body>
+<header><h1>Niti Pathshala &middot; Mock Exam Portal</h1></header>
+<div class="demo" id="demo" hidden>Demo mode: data stays in this browser only. Admin password: <b>admin123</b></div>
+<nav id="nav"></nav><main id="main"></main><div id="msg"></div>
+<script>
+// Paste your Apps Script Web app URL between the quotes to go live
+var API_URL = 'https://script.google.com/macros/s/AKfycbzh4YvVThOKKGe5puI1ndmMfjrAXuXujXKlUA_cgK5aG5ucLTpqk4YvVxDp5HKqWnGT/exec';
+// Shared rules: runs in Apps Script and in the browser demo
+function apiCore(db, q, isAdmin) {
+  var S = function (v) { return String(v == null ? '' : v).trim(); };
+  var N = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; };
+  var fail = function (m) { throw new Error(m); };
+  var exam = function (id) { return db.exams.filter(function (e) { return e.id === id; })[0] || fail('Exam not found'); };
+  var cand = function (r) { return db.cands.filter(function (c) { return c.roll === S(r).toUpperCase(); })[0] || fail('Roll number not found'); };
+  var pub = function (e) { return { id: e.id, name: e.name, date: e.date, time: e.time, duration: e.duration, venue: e.venue, total: e.total, open: e.open, published: e.published }; };
+  var ranked = function (id) {
+    var l = db.cands.filter(function (c) { return c.exam === id && c.score !== ''; }).sort(function (a, b) { return N(b.score) - N(a.score); });
+    var out = {};
+    l.forEach(function (c, i) { out[c.roll] = i && N(l[i - 1].score) === N(c.score) ? out[l[i - 1].roll] : i + 1; });
+    return { rank: out, count: l.length };
+  };
+  var register = function () {
+    var e = exam(q.exam), name = S(q.name), mobile = S(q.mobile);
+    if (!isAdmin && e.open !== 'yes') fail('Registration is closed for this exam');
+    if (!name || name.length > 80) fail('Enter the full name');
+    if (!/^\d{10}$/.test(mobile)) fail('Enter a 10 digit mobile number');
+    if (db.cands.some(function (c) { return c.exam === e.id && c.mobile === mobile; })) fail('This mobile number is already registered for this exam');
+    var n = db.cands.filter(function (c) { return c.exam === e.id; }).reduce(function (m, c) { return Math.max(m, N(c.roll.split('-')[1])); }, 0) + 1;
+    var c = { roll: e.id + '-' + ('00' + n).slice(-3), exam: e.id, name: name, mobile: mobile, present: '', set: '', qp: '', sheet: '', correct: '', wrong: '', score: '' };
+    db.cands.push(c);
+    return c;
+  };
+  var own = function () {
+    var c = cand(q.roll);
+    if (c.mobile !== S(q.mobile)) fail('Roll number and mobile number do not match');
+    return c;
+  };
+
+  if (q.action === 'exams') return db.exams.map(pub);
+  if (q.action === 'register') { var r = register(); return { roll: r.roll }; }
+  if (q.action === 'admit') { var a = own(); return { cand: { roll: a.roll, name: a.name, mobile: a.mobile }, exam: pub(exam(a.exam)) }; }
+  if (q.action === 'result') {
+    var c = own(), e = exam(c.exam);
+    if (e.published !== 'yes') fail('Result is not published yet');
+    if (c.score === '') fail('No score recorded for this roll number (absent or not evaluated)');
+    var rk = ranked(e.id);
+    return { cand: c, exam: pub(e), rank: rk.rank[c.roll], count: rk.count };
+  }
+
+  if (!isAdmin) fail('Wrong admin password');
+  if (q.action === 'all') return db;
+  if (q.action === 'saveExam') {
+    var x = q.data, id = S(x.id).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!id || !S(x.name) || !S(x.date)) fail('Code, name and date are required');
+    var old = db.exams.filter(function (z) { return z.id === id; })[0];
+    if (old && q.isNew) fail('This exam code is already used');
+    var ne = { id: id, name: S(x.name), date: S(x.date), time: S(x.time), duration: S(x.duration), venue: S(x.venue), total: N(x.total), mark: N(x.mark), neg: N(x.neg), open: x.open === 'yes' ? 'yes' : 'no', published: old ? old.published : 'no' };
+    if (old) db.exams[db.exams.indexOf(old)] = ne; else db.exams.push(ne);
+    return ne;
+  }
+  if (q.action === 'publish') { var p = exam(q.exam); p.published = p.published === 'yes' ? 'no' : 'yes'; return p; }
+  if (q.action === 'addCand') return register();
+  if (q.action === 'examDay') {
+    var d = cand(q.roll), set = S(q.set).toUpperCase() || 'A', sheet = S(q.sheet).toUpperCase();
+    var qp = S(q.qp).toUpperCase() || (d.exam + '-' + set + '-' + d.roll.split('-')[1]);
+    if (!sheet) fail('Enter the answer sheet ID');
+    db.cands.forEach(function (o) {
+      if (o === d || o.exam !== d.exam) return;
+      if (o.sheet === sheet) fail('Answer sheet ' + sheet + ' is already given to ' + o.roll);
+      if (o.qp === qp) fail('Question paper ' + qp + ' is already given to ' + o.roll);
+    });
+    d.present = 'P'; d.set = set; d.qp = qp; d.sheet = sheet;
+    return d;
+  }
+  if (q.action === 'absent') {
+    var b = cand(q.roll);
+    if (b.score !== '') fail('This candidate already has a score');
+    b.present = 'A'; b.set = b.qp = b.sheet = '';
+    return b;
+  }
+  if (q.action === 'score') {
+    var s = cand(q.roll), ex = exam(s.exam);
+    if (s.present !== 'P') fail('Mark this candidate present first (Exam Day tab)');
+    var cr = S(q.correct), wr = S(q.wrong), val;
+    if (cr !== '' || wr !== '') {
+      var max = ex.mark ? ex.total / ex.mark : 0;
+      if (N(cr) < 0 || N(wr) < 0 || (max && N(cr) + N(wr) > max + 0.01)) fail('Correct + wrong cannot exceed ' + Math.round(max) + ' questions');
+      val = Math.round((N(cr) * ex.mark - N(wr) * ex.neg) * 100) / 100;
+    } else {
+      if (S(q.score) === '') fail('Enter correct/wrong or direct marks');
+      val = N(q.score);
+      if (val > ex.total) fail('Score cannot exceed ' + ex.total);
+    }
+    s.correct = cr; s.wrong = wr; s.score = val;
+    return s;
+  }
+  fail('Unknown action');
+}
+
+var pass = '', DB = null, tab = 'Schedule', sel = '';
+var $ = function (i) { return document.getElementById(i); };
+var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+var mem = null;
+function local() {
+  if (mem) return mem;
+  try { mem = JSON.parse(localStorage.getItem('npExam')); } catch (e) {}
+  return mem || (mem = { exams: [], cands: [] });
+}
+async function api(q) {
+  q.password = pass;
+  if (!API_URL) {
+    var copy = JSON.parse(JSON.stringify(local()));
+    var data = apiCore(copy, q, pass === 'admin123');
+    mem = copy;
+    try { localStorage.setItem('npExam', JSON.stringify(mem)); } catch (e) {}
+    return JSON.parse(JSON.stringify(data));
+  }
+  var j = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify(q) })).json();
+  if (!j.ok) throw new Error(j.error);
+  return j.data;
+}
+function say(t, bad) { var m = $('msg'); m.textContent = t; m.style.background = bad ? '#b3261e' : '#1b6e3a'; m.style.display = 'block'; clearTimeout(say.t); say.t = setTimeout(function () { m.style.display = 'none'; }, 4000); }
+async function run(f) { try { await f(); } catch (e) { say(e.message, true); } }
+var val = function (i) { return $(i).value; };
+var field = function (id, label, type, v) { return '<label>' + label + '<input id="' + id + '" type="' + (type || 'text') + '" value="' + esc(v) + '"></label>'; };
+var table = function (head, rows) { return '<div class="scroll"><table><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' + rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>'; };
+var card = function (title, body, cls) { return '<div class="card ' + (cls || '') + '"><h2>' + title + '</h2>' + body + '</div>'; };
+var options = function (list, cur) { return list.map(function (e) { return '<option value="' + esc(e.id) + '"' + (e.id === cur ? ' selected' : '') + '>' + esc(e.name) + ' (' + esc(e.date) + ')</option>'; }).join(''); };
+var picker = function () { return '<label class="noprint">Exam<select id="pick" onchange="sel=this.value;show(tab)">' + options(DB.exams, sel) + '</select></label>'; };
+var inExam = function () { return DB.cands.filter(function (c) { return c.exam === sel; }); };
+
+var PUBLIC = ['Schedule', 'Register', 'Admit Card', 'Result', 'Admin'];
+var ADMIN = ['Exams', 'Candidates', 'Exam Day', 'Scores', 'Logout'];
+
+async function show(t) {
+  if (t === 'Logout') { pass = ''; DB = null; t = 'Schedule'; }
+  tab = t;
+  $('nav').innerHTML = (pass ? ADMIN : PUBLIC).map(function (n) { return '<button class="' + (n === t ? '' : 'alt') + '" onclick="show(\'' + n + '\')">' + n + '</button>'; }).join('');
+  var m = $('main'); m.innerHTML = '<p>Loading…</p>';
+  await run(async function () {
+    if (pass) {
+      DB = await api({ action: 'all' });
+      DB.exams.sort(function (a, b) { return a.date.localeCompare(b.date); });
+      if (!DB.exams.some(function (e) { return e.id === sel; })) sel = DB.exams.length ? DB.exams[0].id : '';
+    }
+    m.innerHTML = await VIEWS[t]();
+  });
+  if (m.innerHTML === '<p>Loading…</p>') m.innerHTML = card('Could not load', '<p>Check your connection and try again.</p>');
+}
+
+var VIEWS = {
+  'Schedule': async function () {
+    var l = (await api({ action: 'exams' })).sort(function (a, b) { return a.date.localeCompare(b.date); });
+    return card('Exam schedule', l.length ? table(['Exam', 'Date', 'Time', 'Minutes', 'Marks', 'Venue', 'Registration'], l.map(function (e) { return [esc(e.name), esc(e.date), esc(e.time), esc(e.duration), esc(e.total), esc(e.venue), e.open === 'yes' ? 'Open' : 'Closed']; })) : '<p>No exams scheduled yet. Admin can add one.</p>');
+  },
+  'Register': async function () {
+    var l = (await api({ action: 'exams' })).filter(function (e) { return e.open === 'yes'; });
+    if (!l.length) return card('Register', '<p>No exam is open for registration.</p>');
+    return card('Register for a mock exam', '<label>Exam<select id="rx">' + options(l) + '</select></label>' + field('rn', 'Full name') + field('rm', 'Mobile (10 digits)', 'tel') + '<button onclick="doRegister()">Register</button><div id="out"></div>');
+  },
+  'Admit Card': async function () { return lookup('Get admit card', 'doAdmit'); },
+  'Result': async function () { return lookup('Check result', 'doResult'); },
+  'Admin': async function () { return card('Admin login', field('pw', 'Password', 'password') + '<button onclick="login()">Login</button>'); },
+
+  'Exams': async function () {
+    return card('Add / edit exam', '<div class="g">' + field('id', 'Exam code (e.g. GS01)') + field('name', 'Exam name') + field('date', 'Date', 'date') + field('time', 'Start time', 'time', '10:00') + field('duration', 'Duration (minutes)', 'number', 120) + field('venue', 'Venue') + field('total', 'Total marks', 'number', 200) + field('mark', 'Marks per correct', 'number', 2) + field('neg', 'Deducted per wrong', 'number', 0.66) + '<label>Registration<select id="open"><option value="yes">Open</option><option value="no">Closed</option></select></label></div><input type="hidden" id="isNew" value="1"><button onclick="saveExam()">Save exam</button>') +
+      card('All exams', table(['Code', 'Name', 'Date', 'Registered', 'Actions'], DB.exams.map(function (e) { return [esc(e.id), esc(e.name), esc(e.date), DB.cands.filter(function (c) { return c.exam === e.id; }).length, '<button class="alt" onclick="editExam(\'' + esc(e.id) + '\')">Edit</button> <button onclick="publish(\'' + esc(e.id) + '\')">' + (e.published === 'yes' ? 'Hide result' : 'Publish result') + '</button>']; })));
+  },
+  'Candidates': async function () {
+    if (!sel) return card('Candidates', '<p>Add an exam first.</p>');
+    return card('Walk-in registration', picker() + '<div class="g noprint">' + field('rn', 'Full name') + field('rm', 'Mobile', 'tel') + '</div><button class="noprint" onclick="addCand()">Add candidate</button>') +
+      card('Registered: ' + inExam().length, table(['Roll', 'Name', 'Mobile', 'Admit card'], inExam().map(function (c) { return [esc(c.roll), esc(c.name), esc(c.mobile), '<button class="alt" onclick="printAdmit(\'' + esc(c.roll) + '\')">Open</button>']; })));
+  },
+  'Exam Day': async function () {
+    if (!sel) return card('Exam day', '<p>Add an exam first.</p>');
+    var l = inExam(), p = l.filter(function (c) { return c.present === 'P'; }).length, a = l.filter(function (c) { return c.present === 'A'; }).length;
+    var wait = l.filter(function (c) { return !c.present; });
+    return card('Issue paper and answer sheet', '<div class="noprint">' + picker() + '<div class="g"><label>Candidate<select id="er" onchange="fill()">' + l.map(function (c) { return '<option value="' + esc(c.roll) + '"' + (wait[0] === c ? ' selected' : '') + '>' + esc(c.roll + ' ' + c.name) + '</option>'; }).join('') + '</select></label><label>Paper set<select id="set"><option>A</option><option>B</option><option>C</option><option>D</option></select></label>' + field('qp', 'Question paper ID (blank = auto)') + field('sheet', 'Answer sheet ID (printed on sheet)') + '</div><button onclick="issue()">Mark present &amp; save</button> <button class="alt" onclick="absent()">Mark absent</button></div>', 'noprint') +
+      card('Attendance sheet: ' + esc(sel), '<p>Present ' + p + ' &middot; Absent ' + a + ' &middot; Pending ' + wait.length + '</p>' + table(['Roll', 'Name', 'Status', 'Set', 'QP ID', 'Answer sheet ID', 'Sign (start)', 'Sign (submit)'], l.map(function (c) { return [esc(c.roll), esc(c.name), esc(c.present), esc(c.set), esc(c.qp), esc(c.sheet), '', '']; })) + '<div class="sign"><span>Invigilator: ______________</span><span>Sheets collected: ______</span></div><p class="noprint"><button onclick="print()">Print attendance sheet</button></p>');
+  },
+  'Scores': async function () {
+    if (!sel) return card('Scores', '<p>Add an exam first.</p>');
+    var l = inExam().filter(function (c) { return c.present === 'P'; });
+    var merit = l.filter(function (c) { return c.score !== ''; }).sort(function (a, b) { return b.score - a.score; });
+    return card('Enter score', picker() + '<div class="g"><label>Answer sheet<select id="sr">' + l.map(function (c) { return '<option value="' + esc(c.roll) + '">' + esc(c.sheet + ' (' + c.roll + ', set ' + c.set + ')') + (c.score !== '' ? ' ✓' : '') + '</option>'; }).join('') + '</select></label>' + field('cr', 'Correct', 'number') + field('wr', 'Wrong', 'number') + field('sc', 'OR direct marks', 'number') + '</div><button onclick="saveScore()">Save score</button>', 'noprint') +
+      card('Merit list: ' + esc(sel), table(['Rank', 'Roll', 'Name', 'Correct', 'Wrong', 'Score'], merit.map(function (c) { var r = merit.findIndex(function (x) { return +x.score === +c.score; }) + 1; return [r, esc(c.roll), esc(c.name), esc(c.correct), esc(c.wrong), esc(c.score)]; })) + '<p class="noprint"><button onclick="print()">Print merit list</button></p>');
+  }
+};
+
+function lookup(title, fn) { return card(title, '<div class="noprint">' + field('lr', 'Roll number (e.g. GS01-001)') + field('lm', 'Registered mobile', 'tel') + '<button onclick="' + fn + '()">Show</button></div>', 'noprint') + '<div id="out"></div>'; }
+function admitHtml(c, e) {
+  return '<div class="doc"><div class="photo">Paste photo</div><h3>Niti Pathshala</h3><p style="text-align:center;margin:0 0 12px">ADMIT CARD</p>' +
+    [['Roll number', c.roll], ['Name', c.name], ['Exam', e.name], ['Date', e.date], ['Start time', e.time], ['Duration', e.duration + ' minutes'], ['Venue', e.venue]].map(function (r) { return '<div><b>' + r[0] + ':</b> ' + esc(r[1]) + '</div>'; }).join('') +
+    '<ol style="font-size:13px"><li>Reach 30 minutes before start time.</li><li>Carry this admit card and a photo ID.</li><li>Use black or blue ball point pen only.</li><li>Check your question paper ID and answer sheet ID with the invigilator.</li><li>Mobile phones and smart watches are not allowed.</li></ol><div class="sign"><span>Candidate signature</span><span>Invigilator signature</span></div></div><button class="noprint" onclick="print()">Print / Save as PDF</button>';
+}
+function doRegister() { run(async function () { var r = await api({ action: 'register', exam: val('rx'), name: val('rn'), mobile: val('rm') }); $('out').innerHTML = '<p><b>Registered. Your roll number is ' + esc(r.roll) + '.</b> Note it down.</p>'; }); }
+function doAdmit() { run(async function () { $('out').innerHTML = ''; var r = await api({ action: 'admit', roll: val('lr'), mobile: val('lm') }); $('out').innerHTML = admitHtml(r.cand, r.exam); }); }
+function doResult() { run(async function () {
+  $('out').innerHTML = ''; var r = await api({ action: 'result', roll: val('lr'), mobile: val('lm') }), c = r.cand;
+  $('out').innerHTML = '<div class="doc"><h3>Niti Pathshala &middot; Score Card</h3>' + [['Name', c.name], ['Roll number', c.roll], ['Exam', r.exam.name], ['Question paper ID', c.qp], ['Answer sheet ID', c.sheet], ['Correct', c.correct || '-'], ['Wrong', c.wrong || '-'], ['Score', c.score + ' / ' + r.exam.total], ['Rank', r.rank + ' of ' + r.count]].map(function (x) { return '<div><b>' + x[0] + ':</b> ' + esc(x[1]) + '</div>'; }).join('') + '</div><button class="noprint" onclick="print()">Print / Save as PDF</button>';
+}); }
+function login() { run(async function () { pass = val('pw'); try { await api({ action: 'all' }); } catch (e) { pass = ''; throw e; } show('Exams'); }); }
+function saveExam() { run(async function () { var d = {}; ['id','name','date','time','duration','venue','total','mark','neg','open'].forEach(function (k) { d[k] = val(k); }); await api({ action: 'saveExam', data: d, isNew: val('isNew') === '1' }); await show('Exams'); say('Exam saved'); }); }
+function editExam(id) { var e = DB.exams.filter(function (x) { return x.id === id; })[0]; ['id','name','date','time','duration','venue','total','mark','neg','open'].forEach(function (k) { $(k).value = e[k]; }); $('id').readOnly = true; $('isNew').value = ''; scrollTo(0, 0); }
+function publish(id) { run(async function () { await api({ action: 'publish', exam: id }); show('Exams'); }); }
+function addCand() { run(async function () { var r = await api({ action: 'addCand', exam: sel, name: val('rn'), mobile: val('rm') }); await show('Candidates'); say('Added ' + r.roll); }); }
+function printAdmit(roll) { var c = DB.cands.filter(function (x) { return x.roll === roll; })[0]; $('main').innerHTML = admitHtml(c, DB.exams.filter(function (e) { return e.id === c.exam; })[0]) + ' <button class="alt noprint" onclick="show(\'Candidates\')">Back</button>'; }
+function fill() { var c = DB.cands.filter(function (x) { return x.roll === val('er'); })[0]; if (!c) return; $('set').value = c.set || 'A'; $('qp').value = c.qp; $('sheet').value = c.sheet; }
+function issue() { run(async function () { var r = await api({ action: 'examDay', roll: val('er'), set: val('set'), qp: val('qp'), sheet: val('sheet') }); await show('Exam Day'); fill(); say(r.roll + ': paper ' + r.qp + ', sheet ' + r.sheet); }); }
+function absent() { run(async function () { await api({ action: 'absent', roll: val('er') }); await show('Exam Day'); fill(); }); }
+function saveScore() { run(async function () { var r = await api({ action: 'score', roll: val('sr'), correct: val('cr'), wrong: val('wr'), score: val('sc') }); await show('Scores'); say(r.roll + ' scored ' + r.score); }); }
+$('demo').hidden = !!API_URL;
+var origShow = show;
+show = async function (t) { await origShow(t); if (t === 'Exam Day' && $('er')) fill(); };
+show('Schedule');
+</script></body></html>

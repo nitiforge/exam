@@ -49,7 +49,6 @@ function apiCore(db, q, isAdmin) {
     var n = db.cands.filter(function (c) { return c.exam === e.id; }).reduce(function (m, c) { return Math.max(m, N(c.roll.split('-')[1])); }, 0) + 1;
     var c = { roll: e.id + '-' + ('00' + n).slice(-3), exam: e.id, name: name, mobile: mobile, present: '', set: '', qp: '', sheet: '', correct: '', wrong: '', score: '' };
     c.roll = String(db.cands.reduce(function (m, o) { return Math.max(m, /^\d{7}$/.test(o.roll) ? +o.roll : 0); }, 2700000) + 1);
-    c.roll = String(db.cands.reduce(function (m, o) { return Math.max(m, /^\d{7}$/.test(o.roll) ? +o.roll : 0); }, 2700000) + 1);
     db.cands.push(c);
     return c;
   };
